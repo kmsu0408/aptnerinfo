@@ -1,8 +1,8 @@
 {
   "domain": "aptnerinfo",
   "name": "아파트너 정보",
-  "version": "1.1.4",
-  "documentation": "https://github.com/user/aptnerinfo",
+  "version": "1.1.5",
+  "documentation": "https://github.com/kmsu0408/aptnerinfo",
   "dependencies": [],
   "codeowners": [],
   "iot_class": "cloud_polling",

@@ -1,5 +1,6 @@
 import aiohttp
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime
@@ -98,6 +99,45 @@ class AptnerAuth:
 
             raise Exception("아파트너 인증 토큰 획득 실패")
 
+    async def _parse_json(self, resp: aiohttp.ClientResponse) -> dict:
+        """빈 응답이나 Content-Type이 누락된 응답도 안전하게 JSON으로 파싱합니다."""
+        text = await resp.text()
+        if not text or not text.strip():
+            return {}
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return {"raw": text}
+
+    async def _raise_for_status_with_body(self, resp: aiohttp.ClientResponse) -> None:
+        """4xx/5xx 응답 시 서버가 반환한 사유 메시지를 포함해 ClientResponseError를 발생시킵니다."""
+        if resp.status < 400:
+            return
+        detail = resp.reason or ""
+        try:
+            body_text = (await resp.text()).strip()
+        except Exception:
+            body_text = ""
+        if body_text:
+            extracted = body_text[:300]
+            try:
+                body_json = json.loads(body_text)
+                if isinstance(body_json, dict):
+                    for key in ("message", "error", "detail", "msg"):
+                        if body_json.get(key):
+                            extracted = str(body_json[key])
+                            break
+            except json.JSONDecodeError:
+                pass
+            detail = f"{detail} - {extracted}" if detail else extracted
+        raise aiohttp.ClientResponseError(
+            resp.request_info,
+            resp.history,
+            status=resp.status,
+            message=detail,
+            headers=resp.headers,
+        )
+
     async def request(self, method: str, path: str, **kwargs) -> dict:
         if not self._is_access_token_valid(): await self.login()
         token = self.access_token
@@ -112,13 +152,13 @@ class AptnerAuth:
                 token = await self.login(force=True)
                 headers["Authorization"] = f"Bearer {token}"
                 async with self.session.request(method, url, headers=headers, **kwargs) as resp2:
-                    resp2.raise_for_status()
-                    return await resp2.json()
+                    await self._raise_for_status_with_body(resp2)
+                    return await self._parse_json(resp2)
             elif resp.status == 429:
                 _LOGGER.warning("데이터 동기화 트래픽 429 차단벽 임계치 도달. 세션을 즉시 안전 회수합니다.")
                 raise Exception("429 Too Many Requests")
-            resp.raise_for_status()
-            return await resp.json()
+            await self._raise_for_status_with_body(resp)
+            return await self._parse_json(resp)
 
     async def close(self):
         # 이제 전역 코어 통합 세션을 관리하므로, 개별 플러그인 폐쇄 수동 호출 절차를 패스 처리합니다.

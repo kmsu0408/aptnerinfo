@@ -208,7 +208,7 @@ class AptnerReserveButton(ButtonEntity):
                 if e.status == 409: 
                     pass 
                 elif e.status == 400:
-                    raise HomeAssistantError(f"예약 거절(400): 아파트너 서버에서 예약을 거부했습니다. (사유: 잘못된 차량번호 형식 또는 예약불가 시간)")
+                    raise HomeAssistantError(f"예약 거절(400): {e.message}")
                 else: 
                     raise HomeAssistantError(f"서버 통신 에러({e.status}): {e.message}")
             except Exception as e: 
@@ -332,7 +332,7 @@ class AptnerDynamicPresetButton(ButtonEntity):
                 if e.status == 409: 
                     pass 
                 elif e.status == 400:
-                    raise HomeAssistantError(f"예약 거절(400): 아파트너 서버에서 예약을 거부했습니다. (사유: 잘못된 차량번호 형식 또는 예약불가 시간)")
+                    raise HomeAssistantError(f"예약 거절(400): {e.message}")
                 else: 
                     raise HomeAssistantError(f"서버 통신 에러({e.status}): {e.message}")
             except Exception as e: 
