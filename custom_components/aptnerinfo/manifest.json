@@ -1,7 +1,7 @@
 {
   "domain": "aptnerinfo",
   "name": "아파트너 정보",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "documentation": "https://github.com/kmsu0408/aptnerinfo",
   "dependencies": [],
   "codeowners": [],

@@ -84,6 +84,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             self.entry = entry 
             self.data_car = {}
             self.data_reserve = {}
+            self.data_regular_reserve: dict[str, Any] = {}
             self.last_updated: Any | None = None
             self._last_api_call_time: datetime | None = None
             self.current_mode: str = "초기화 중"
@@ -169,6 +170,39 @@ async def async_setup_entry(hass, entry, async_add_entities):
             
             self.data_reserve = {"native": len(filtered_reserves), "attrs": filtered_reserves, "raw_root": res}
 
+        async def _fetch_regular_reserve(self):
+            try:
+                res = await self.auth.request(
+                    "GET",
+                    "/pc/parking-hub/regular-reservations?carNo=&page=1&limit=50",
+                )
+            except Exception as e:
+                _LOGGER.debug("정기방문 예약 조회 생략/실패: %s", e)
+                if not self.data_regular_reserve:
+                    self.data_regular_reserve = {"native": 0, "attrs": [], "raw_root": {}}
+                return
+
+            if not isinstance(res, dict):
+                if not self.data_regular_reserve:
+                    self.data_regular_reserve = {"native": 0, "attrs": [], "raw_root": {}}
+                return
+
+            raw_list = res.get("reservations", [])
+            reservations = [item for item in raw_list if isinstance(item, dict)] if isinstance(raw_list, list) else []
+            try:
+                reservations.sort(key=lambda x: str(x.get("regDatetime") or ""), reverse=True)
+            except Exception:
+                pass
+
+            paging = res.get("paging")
+            total_elements = paging.get("totalElements") if isinstance(paging, dict) else None
+            count = total_elements if isinstance(total_elements, int) else len(reservations)
+            self.data_regular_reserve = {
+                "native": count,
+                "attrs": reservations,
+                "raw_root": res,
+            }
+
         async def update(self):
             if self._lock.locked(): return
             async with self._lock:
@@ -189,7 +223,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
                     else:
                         self.current_mode = f"스마트 절전 ({int(idle_interval)}초 주기 도달 - 데이터 갱신 시점)"
 
-                    await asyncio.gather(self._fetch_car(), self._fetch_reserve())
+                    await asyncio.gather(
+                        self._fetch_car(),
+                        self._fetch_reserve(),
+                        self._fetch_regular_reserve(),
+                    )
                     
                     self._last_api_call_time = now
                     self.last_updated = dt_util.utcnow()
@@ -237,6 +275,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         AptnerFeeHistorySensor(fc, entry.entry_id, f"{entry.entry_id}_fee_history", apt_name),
         AptnerCarSensor(chc, entry.entry_id, f"{entry.entry_id}_car_original", apt_name),
         AptnerReserveSensor(chc, entry.entry_id, f"{entry.entry_id}_reserve_original", apt_name),
+        AptnerRegularReserveSensor(chc, entry.entry_id, f"{entry.entry_id}_regular_reserve", apt_name),
         AptnerAvailableHouseholdLimitSensor(chc, entry.entry_id, f"{entry.entry_id}_available_household_limit", apt_name), # [유지 대상]
         AptnerFeeTimestampSensor(fc, entry.entry_id, f"{entry.entry_id}_fee_refresh_time", apt_name),
         AptnerCarTimestampSensor(chc, entry.entry_id, f"{entry.entry_id}_car_refresh_time", apt_name),
@@ -537,6 +576,34 @@ class AptnerReserveSensor(_BaseAptnerSensor):
                 "예약일자": item.get("visitDate") or item.get("visit_date"),
                 "목적": item.get("purpose") or item.get("visit_purpose"),
                 "예약번호": reserve_id
+            }
+        return attrs
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return DeviceInfo(identifiers={(DOMAIN, self._entry_id)}, name=f"{self._apt_name} 주차", manufacturer="Aptner Custom")
+
+
+class AptnerRegularReserveSensor(_BaseAptnerSensor):
+    _attr_has_entity_name = True
+    _attr_name = "정기방문 예약현황"
+    _attr_icon = "mdi:calendar-sync"
+    _attr_native_unit_of_measurement = "건"
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.data_regular_reserve.get("native", 0)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        items = self.coordinator.data_regular_reserve.get("attrs", [])
+        attrs: dict[str, Any] = {"total_count": len(items)}
+        for idx, item in enumerate(items, start=1):
+            attrs[f"정기예약{idx}"] = {
+                "차량번호": item.get("carNo") or "",
+                "등록일시": item.get("regDatetime") or "",
+                "목적": item.get("purpose") or "",
+                "예약번호": item.get("idx") or "",
             }
         return attrs
 
